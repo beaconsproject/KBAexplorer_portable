@@ -105,21 +105,48 @@ builder_dir <- function(rv) {
   if (nzchar(d)) d else rv$dirpath()
 }
 
+# dotnet_runtime_installed: is a Microsoft.NETCore.App runtime of this major version installed? (Windows)
+dotnet_runtime_installed <- function(major) {
+  program_files <- c(Sys.getenv("ProgramW6432"), Sys.getenv("ProgramFiles"))
+  roots <- c(Sys.getenv("DOTNET_ROOT"), file.path(program_files[nzchar(program_files)], "dotnet"))
+  roots <- unique(roots[nzchar(roots)])
+  versions <- unlist(lapply(file.path(roots, "shared", "Microsoft.NETCore.App"), list.dirs, full.names = FALSE, recursive = FALSE))
+  any(startsWith(versions, paste0(major, ".")))
+}
+
 # builder_problem: NULL if BenchmarkBuilder can run from dir, otherwise a message saying what is wrong.
-# The executable is started once without arguments (it only prints its usage): this catches a missing
-# .NET runtime on Windows, or a Linux binary that is not executable or not built for this system.
+# Windows: the executable is NOT started (BenchmarkBuilder v3 never exits when started without
+# arguments, which froze the app). Its file tells the version instead: v4+ is a .NET (Core) app
+# (contains "hostfxr" and the .NET version it needs), v3 and earlier are .NET Framework apps.
+# Linux: the binary is started once without arguments (it prints its usage and exits), which catches a
+# binary that is not built for this system or misses a system library.
 builder_problem <- function(dir) {
   if (is.null(dir) || !nzchar(dir)) return("The folder of the BenchmarkBuilder executable is not set.")
   exe <- file.path(dir, BUILDER_EXE)
   if (!file.exists(exe)) return(paste0(BUILDER_EXE, " was not found in ", dir, "."))
-  if (!ON_WINDOWS && file.access(exe, mode = 1) != 0) return(paste0(exe, " is not executable (run: chmod +x ", exe, ")."))
-  out <- tryCatch(suppressWarnings(system2(exe, stdout = TRUE, stderr = TRUE, timeout = 30)),
-                  error = function(e) paste("ERROR:", conditionMessage(e)))
-  if (any(grepl("install or update \\.NET", out))) {
-    return("BenchmarkBuilder needs the Microsoft .NET 10 Desktop Runtime (x64): https://dotnet.microsoft.com/download/dotnet/10.0")
+
+  if (ON_WINDOWS) {
+    bytes <- readBin(exe, "raw", file.size(exe))
+    if (length(grepRaw("hostfxr", bytes, fixed = TRUE)) == 0) {
+      return(paste0(exe, " is an older BenchmarkBuilder (v3 or earlier). This app needs BenchmarkBuilder v4.0.0 or later."))
+    }
+    needed <- grepRaw("\\.NETCoreApp,Version=v[0-9]+", bytes, all = TRUE, value = TRUE)
+    major <- if (length(needed)) max(as.integer(sub(".*=v", "", vapply(needed, rawToChar, "")))) else 10L
+    if (!dotnet_runtime_installed(major)) {
+      return(paste0("BenchmarkBuilder needs the Microsoft .NET ", major, " Desktop Runtime (x64): https://dotnet.microsoft.com/download/dotnet/", major, ".0"))
+    }
+    return(NULL)
   }
-  # 126/127: the shell could not run it (wrong architecture, missing system library, ...)
+
+  if (file.access(exe, mode = 1) != 0) return(paste0(exe, " is not executable (run: chmod +x ", exe, ")."))
+  no_input <- tempfile(); file.create(no_input); on.exit(unlink(no_input), add = TRUE)
+  out <- tryCatch(suppressWarnings(system2(exe, stdout = TRUE, stderr = TRUE, stdin = no_input, timeout = 10)),
+                  error = function(e) paste("ERROR:", conditionMessage(e)))
   status <- attr(out, "status")
+  if (isTRUE(status == 124)) {
+    return(paste0(BUILDER_EXE, " did not answer within 10 seconds. This app needs BenchmarkBuilder v4.0.0 or later."))
+  }
+  # 126/127: the system could not run it (wrong architecture, missing system library, ...)
   if (any(grepl("^ERROR:", out)) || isTRUE(status %in% c(126, 127))) {
     return(paste0(BUILDER_EXE, " could not be started: ", paste(out, collapse = " ")))
   }

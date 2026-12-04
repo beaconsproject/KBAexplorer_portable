@@ -22,7 +22,7 @@ Setting input parameters requires to:
 
 ### 1. Select the output directory and project
 1. Select an output directory:
-   - Navigate to the directory where BenchmarkBuilder_cmd.exe is located.
+   - Navigate to the directory where BenchmarkBuilder v4.0.0 or later is located (BenchmarkBuilder_cmd.exe on Windows, BenchmarkBuilder_cmd on Linux).
    - Click Select (bottom right), then confirm your selection. 
 2. Select the project type:
    - **Use an existing project**: pick a project (subfolder) from the list. Previously uploaded layers and results are reloaded automatically, so you can go to step 3.
