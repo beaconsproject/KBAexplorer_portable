@@ -1,0 +1,8 @@
+Layer,Path,Type of analysis,Value,Range,Plot
+lcc_for,C:/pathToFile/CAN_NALCMS_2015_v2_land_cover_30m_wwf9_Bprj_nearest.tif,calc_dissimilarity_cat,1;2;5;6;8,NA,E:/MelinaStuff/BEACONs/request/Lucy/addMetrics/output/Plot
+crbuRg_km2,C:/pathToFile/BorealCaribouRange.shp,amount_area_vect,NA,NA,NA
+crbu_km2,C:/pathToFile/borshield_n21_reclass_Bprj_50m.tif,amount_area_rast,1;2,NA,NA
+cmiproj,C:/pathToFile/CMI2020/ENSEMBLE_A2_2020s_CMIpm_wwf9_Bprj_nearest_50m.tif,calc_dissimilarity_cont,NA,10:25,NA
+bwvel,C:/pathToFile/bwvel_ensemble_rcp85_2055_wwf9_prj_50m.tif,geometric_mean,NA,NA,NA
+fwvel,C:/pathToFile/fwvel_ensemble_rcp85_2055_wwf9_prj_50m.tif,geometric_mean,NA,NA,NA
+bwvel_ari,C:/pathToFile/bwvel_ensemble_rcp85_2055_wwf9_prj_50m.tif,arithmetic_mean,NA,NA,NA
