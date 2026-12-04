@@ -84,17 +84,7 @@ server = function(input, output, session) {
     content = function(file) file.copy("docs/userguide.pdf", file),
     contentType = "application/pdf"
   )
-  ################################################################################################
-  # test if .Net Framework is installed
-  if (!dotnet_installed()) {
-    showModal(modalDialog(
-      title = "Missing .NET Framework",
-      "This app requires Microsoft .NET Framework. Please install it from https://dotnet.microsoft.com/en-us/download/dotnet-framework",
-      easyClose = TRUE,
-      footer = modalButton("Close")
-    ))
-  }
-  
+  # (BenchmarkBuilder, and the .NET runtime it needs on Windows, are checked in setParamsServer)
   ################################################################################################
   # RELOAD
   observeEvent(input$reload_btn, {

@@ -197,15 +197,17 @@ buildKBAServer <- function(input, output, session, rv){
     
     builder_tab <- NULL
     tryCatch({
-      builder_tab <- builder(catchments_sf = rv$layers_rv$catchments,
+      # builder_portable(): BenchmarkBuilder v4, BenchmarkBuilder_cmd.exe on Windows / BenchmarkBuilder_cmd on Linux
+      builder_tab <- builder_portable(catchments_sf = rv$layers_rv$catchments,
                              data_source = "catchment",
-                             seeds = seed, 
+                             seeds = seed,
                              reserve_name= NULL,
                              neighbours = nghbrs,
                              out_dir = file.path(out_dir, "Builder_output"),
-                             builder_local_path = rv$dirpath(),
+                             builder_local_path = builder_dir(rv),
+                             background_workers = as.integer(Sys.getenv("BUILDER_WORKERS", "0")),
                              catchment_level_intactness = as.numeric(input$catchintact), #value from 0 to 1
-                             conservation_area_intactness = as.numeric(input$CAintact), 
+                             conservation_areas_intactness = as.numeric(input$CAintact),
                              area_target_proportion = 1,
                              area_type = input$areatypeColname, #options are land, water, or landwater
                              construct_conservation_areas = TRUE,
@@ -228,9 +230,7 @@ buildKBAServer <- function(input, output, session, rv){
                              intactness = input$intactColname,
                              isolated = "Isolated",
                              unique_identifier = "KBA",
-                             handler_summary = FALSE,
-                             summary_intactness_props = "\"\"",
-                             summary_area_target_props = "\"\"")
+                             handler_summary = FALSE)
     }, error = function(err) {
       # Close the "Please wait" modal if it is open
       removeModal()

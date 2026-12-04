@@ -5,10 +5,27 @@ setParamsServer <- function(input, output, session, rv){
   ################################################################################################
   # Set dir
   ################################################################################################
-  # Define root access points (change as needed for Windows/Linux/Mac)
-  roots <- get_available_drives()
-  shinyDirChoose(input, "directory", roots = roots, session = getDefaultReactiveDomain())
-  
+  show_message <- function(title, msg) {
+    showModal(modalDialog(title = title, msg, easyClose = TRUE, footer = modalButton("OK")))
+  }
+
+  if (SERVER_MODE) {
+    # Server: this session works in its own folder, deleted when the session ends
+    workspace <- file.path(Sys.getenv("KBA_WORKSPACE"), session$token)
+    dir.create(workspace, recursive = TRUE, showWarnings = FALSE)
+    rv$dirpath(workspace)
+    session$onSessionEnded(function() unlink(workspace, recursive = TRUE))
+
+    problem <- builder_problem(builder_dir(rv))
+    if (!is.null(problem)) {
+      show_message("Benchmark Builder is not available", paste(problem, "KBAs cannot be built; please contact the app administrator."))
+    }
+  }
+
+  # Desktop: folder picker starting from the drives (Windows) or home and / (Linux)
+  roots <- dir_roots()
+  if (!SERVER_MODE) shinyDirChoose(input, "directory", roots = roots, session = getDefaultReactiveDomain())
+
   # Reactive to store the selected directory path
   dirpath <- reactive({
     req(input$directory)
@@ -50,14 +67,11 @@ setParamsServer <- function(input, output, session, rv){
     }
     updateActionButton(session, "set_wd", label = "Confirmed", icon = icon("check", lib = "font-awesome"))
     
-    # check existance Benchmark Builder
-    if(!file.exists(file.path(rv$dirpath(), "BenchmarkBuilder_cmd.exe"))){
-      showModal(modalDialog(
-        title = "Missing Benchmark Builder executable in the output directory",
-        paste0("The selected output directory ",  rv$dirpath(), " does not contain BenchmarkBuilder_cmd.exe, which is required to run Builder. Please reload and select the directory where the executable is installed."),
-        easyClose = TRUE,
-        footer = modalButton("OK")
-      ))
+    # check Benchmark Builder can run (executable present and, on Windows, .NET installed)
+    problem <- builder_problem(builder_dir(rv))
+    if (!is.null(problem)) {
+      show_message("Benchmark Builder cannot run",
+                   paste(problem, "Benchmark Builder is required to build KBAs. Please reload and select the directory where the executable is installed."))
       return()
     }
     showModal(modalDialog(
@@ -79,6 +93,24 @@ setParamsServer <- function(input, output, session, rv){
   #--------
   # reactive UI on existing project
   output$project_ui <- renderUI({
+    # Server: new project, or a project saved earlier with "Download project (.zip)"
+    if (SERVER_MODE) {
+      return(tagList(
+        radioButtons("project_choice", "Select an option:", choices = list("Create a new project" = "new",
+                                                                           "Open a saved project (.zip)" = "upload")),
+        conditionalPanel(
+          condition = "input.project_choice == 'new'",
+          div(style = "margin-top: -10px;", textInput("new_project", "Enter a name for your new project:"))
+        ),
+        conditionalPanel(
+          condition = "input.project_choice == 'upload'",
+          div(style = "margin-top: -10px;", fileInput("project_zip", "Project saved as .zip", accept = ".zip"))
+        ),
+        tags$br(),
+        div(style = "margin-top: -25px;", actionButton("confirm_project", "Confirm", class = "btn-warning", style="width:200px"))
+      ))
+    }
+
     req(input$set_wd)
     folders <- subprojects()
     
@@ -137,43 +169,37 @@ setParamsServer <- function(input, output, session, rv){
   
   #---------
   # Confirm project
-  observeEvent(input$confirm_project, {
-    folders <- subprojects()
-    reset_criteria(rv)  # new project: criteria rasters and legends must be redrawn
-
-    # Case 1: no existing subfolders → must create new project
-    if (length(folders) == 0) {
-      req(input$new_project)
-      rv$project_name(input$new_project)
-      rv$outdir(file.path(rv$dirpath(), rv$project_name()))
-      project_is_new(TRUE)
-      dir.create(file.path(rv$dirpath(), rv$project_name()))
-      
-      showModal(modalDialog(
-        title = "Output directory is empty",
-        "Please upload spatial layers and run the analysis in the output directory",
-        easyClose = TRUE,
-        footer = modalButton("OK")
-      ))
-      
-      treedir <- c("output","Builder_input","Builder_output", "data")
-      for(d in treedir){
-        dir.create(file.path(rv$dirpath(), rv$project_name(), d))
-        showModal(modalDialog(
-          title = "Output subdirectories created.",
-          "Please select input parameters by either uploading a csv containing input path or by pointing on the source files.",
-          easyClose = TRUE,
-          footer = modalButton("OK"))
-        )
-      }
+  # create_project: new project folder, with its sub-folders, in the output directory
+  create_project <- function(name) {
+    name <- trimws(name)
+    if (!nzchar(name)) {
+      show_message("Missing project name", "Please enter a name for your new project.")
+      return()
     }
-    
-    # Case 2: existing subfolders: user chooses existing
-    req(input$project_choice)
-    if (input$project_choice == "existing") {
-      req(input$existing_project)
-      rv$project_name(input$existing_project)
-      rv$outdir(file.path(rv$dirpath(), rv$project_name()))
+    if (grepl(" ", name)) {
+      show_message("The project directory cannot have space", "Please remove the spaces from the project name.")
+      return()
+    }
+    project_path <- file.path(rv$dirpath(), name)
+    if (dir.exists(project_path)) {
+      show_message("Project name unavailable",
+                   paste0("The project name '", name, "' already exists.\n\n", "Please choose a different project name to avoid overwriting data."))
+      return()
+    }
+
+    rv$project_name(name)
+    rv$outdir(project_path)
+    project_is_new(TRUE)
+    dir.create(project_path, recursive = TRUE)
+    for (d in PROJECT_DIRS) dir.create(file.path(project_path, d))
+
+    show_message("Project created", "Output subdirectories were successfully created. Please select input parameters.")
+  }
+
+  # open_project: load an existing project (folder name in the output directory)
+  open_project <- function(name) {
+      rv$project_name(name)
+      rv$outdir(file.path(rv$dirpath(), name))
       project_is_new(FALSE)
     
       layers <-NULL
@@ -288,63 +314,46 @@ setParamsServer <- function(input, output, session, rv){
           rv$layers_rv[[rv_name[[r]]]] <- terra::rast(src_file[[r]])
         }
       }
-    }
-    
-    # Case 3: existing subfolders: user chooses new
-    if (input$project_choice == "new") {
+  }
+
+  observeEvent(input$confirm_project, {
+    reset_criteria(rv)  # new project: criteria rasters and legends must be redrawn
+
+    # Desktop with no project in the output directory: only "new" is offered
+    choice <- if (!SERVER_MODE && length(subprojects()) == 0) "new" else input$project_choice
+    req(choice)
+
+    if (choice == "new") {
       req(input$new_project)
-      
-      outdir <- input$new_project
-      # check no spaces
-      if(grepl(" ", outdir)){
-        showModal(modalDialog(
-          title = "The project directory cannot have space",
-          easyClose = TRUE,
-          footer = modalButton("OK")
-        ))
+      create_project(input$new_project)
+    } else if (choice == "existing") {
+      req(input$existing_project)
+      open_project(input$existing_project)
+    } else if (choice == "upload") {
+      if (is.null(input$project_zip)) {
+        show_message("No project selected", "Please select the .zip of a project saved with 'Download project (.zip)', then confirm.")
         return()
       }
-      
-      project_path <- file.path(rv$dirpath(), input$new_project)
-      
-      if (dir.exists(project_path)) {
-        showModal(modalDialog(
-          title = "Project name unavailable",
-          paste0( "The project name '", input$new_project,"' already exists.\n\n", "Please choose a different project name to avoid overwriting data."),
-          easyClose = TRUE,
-          footer = modalButton("OK")
-        ))
-        return(NULL)      
-      }
-      
-      rv$project_name(input$new_project)
-      rv$outdir(project_path)
-      project_is_new(TRUE)
-      
-      dir.create(project_path, recursive = TRUE)
-      treedir <- c("output", "Builder_input", "Builder_output", "data")
-      
-      for (d in treedir) {
-        dir.create(file.path(project_path, d))
-      }
-      
-      showModal(
-        modalDialog(title = "Project created",  "Output subdirectories were successfully created. Please select input parameters.",
-                    easyClose = TRUE,
-                    footer = modalButton("OK")
-        ))
-      return(NULL)
+      project_dir <- tryCatch(
+        unzip_project(input$project_zip$datapath, input$project_zip$name, rv$dirpath()),
+        error = function(e) {
+          show_message("The project could not be opened", conditionMessage(e))
+          NULL
+        })
+      if (!is.null(project_dir)) open_project(basename(project_dir))
     }
   })
   
   # reactive UI on new project
   output$newproject_ui <- renderUI({
     req(project_is_new())
+    # Server: the app can't reach file paths on the user's computer, so layers must be uploaded
+    source_choices <- if (SERVER_MODE) list("Upload individual layer" = "indUpload")
+                      else list("Use csv with file pathways" = "useCSV", "Upload individual layer" = "indUpload")
     tagList(
       radioButtons("setUpload", "Set the source for spatial dataset:",
-                   choices = list("Use csv with file pathways" = "useCSV", 
-                                  "Upload individual layer" = "indUpload"),
-                   selected = character(0), 
+                   choices = source_choices,
+                   selected = if (SERVER_MODE) "indUpload" else character(0),
                    inline = FALSE),
       conditionalPanel(
         condition="input.setUpload=='useCSV'",

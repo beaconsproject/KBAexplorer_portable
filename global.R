@@ -1,6 +1,6 @@
 # Load the packages
-TOOLS_REF     <- "v0.1.0"   # git tag of R_tools_public
-TOOLS_VERSION <- "0.1.0"    # Version: in its DESCRIPTION
+TOOLS_REF     <- "v0.2.0"   # git tag of R_tools_public (first release with builder_portable())
+TOOLS_VERSION <- "0.2.0"    # Version: in its DESCRIPTION
 
 tools_dev <- Sys.getenv("BEACONS_TOOLS_DEV")
 if (nzchar(tools_dev)) {
@@ -75,21 +75,93 @@ options(scipen = 999)
 #         ADDON FUNCTIONS
 #########################################################
 #########################################################
-# Check if Microsoft .Net Framework is installed
-dotnet_installed <- function() {
-  key <- "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\NET Framework Setup\\NDP\\v4\\Full"
-  out <- try(shell(paste0('reg query "', key, '" /v Release'), intern = TRUE), silent = TRUE)
-  if (inherits(out, "try-error")) return(FALSE)
-  # Check if there is a "Release" line
-  any(grepl("Release", out))
+#---------------------------------------------------------
+# Windows / Linux, desktop / server
+#---------------------------------------------------------
+# Environment variables (all optional on a desktop):
+#   KBA_WORKSPACE         set -> server mode: no folder picker; each session works in its own folder
+#                         KBA_WORKSPACE/<session>, deleted when the session ends (users download
+#                         their project as a .zip and upload it to continue later)
+#   BENCHMARKBUILDER_DIR  folder holding the BenchmarkBuilder executable. Required in server mode;
+#                         on a desktop, defaults to the selected output directory
+#   BUILDER_WORKERS       number of BenchmarkBuilder workers (default 0 = as many as it decides)
+SERVER_MODE <- nzchar(Sys.getenv("KBA_WORKSPACE"))
+ON_WINDOWS  <- .Platform$OS.type == "windows"
+BUILDER_EXE <- if (ON_WINDOWS) "BenchmarkBuilder_cmd.exe" else "BenchmarkBuilder_cmd"
+
+# dir_roots: starting points of the folder picker (desktop mode)
+dir_roots <- function() {
+  if (ON_WINDOWS) {
+    drives <- paste0(LETTERS, ":/")
+    drives <- drives[file.exists(drives)] # Keep only existing drives
+    return(setNames(drives, drives))
+  }
+  c(Home = path.expand("~"), Root = "/")
 }
 
-# get_available_drives: Helper function to detect available drives (Windows only)
-get_available_drives <- function() {
-  drives <- c(paste0(LETTERS, ":/")) # Generate list of potential drives
-  available_drives <- drives[file.exists(drives)] # Keep only existing drives
-  names(available_drives) <- available_drives
-  available_drives
+# builder_dir: folder holding the BenchmarkBuilder executable
+builder_dir <- function(rv) {
+  d <- Sys.getenv("BENCHMARKBUILDER_DIR")
+  if (nzchar(d)) d else rv$dirpath()
+}
+
+# builder_problem: NULL if BenchmarkBuilder can run from dir, otherwise a message saying what is wrong.
+# The executable is started once without arguments (it only prints its usage): this catches a missing
+# .NET runtime on Windows, or a Linux binary that is not executable or not built for this system.
+builder_problem <- function(dir) {
+  if (is.null(dir) || !nzchar(dir)) return("The folder of the BenchmarkBuilder executable is not set.")
+  exe <- file.path(dir, BUILDER_EXE)
+  if (!file.exists(exe)) return(paste0(BUILDER_EXE, " was not found in ", dir, "."))
+  if (!ON_WINDOWS && file.access(exe, mode = 1) != 0) return(paste0(exe, " is not executable (run: chmod +x ", exe, ")."))
+  out <- tryCatch(suppressWarnings(system2(exe, stdout = TRUE, stderr = TRUE, timeout = 30)),
+                  error = function(e) paste("ERROR:", conditionMessage(e)))
+  if (any(grepl("install or update \\.NET", out))) {
+    return("BenchmarkBuilder needs the Microsoft .NET 10 Desktop Runtime (x64): https://dotnet.microsoft.com/download/dotnet/10.0")
+  }
+  # 126/127: the shell could not run it (wrong architecture, missing system library, ...)
+  status <- attr(out, "status")
+  if (any(grepl("^ERROR:", out)) || isTRUE(status %in% c(126, 127))) {
+    return(paste0(BUILDER_EXE, " could not be started: ", paste(out, collapse = " ")))
+  }
+  NULL
+}
+
+# PROJECT_DIRS: sub-folders of a project
+PROJECT_DIRS <- c("output", "Builder_input", "Builder_output", "data")
+
+# zip_project: write the project folder (with its name as top folder) to zipfile
+zip_project <- function(project_dir, zipfile) {
+  zip::zip(zipfile, files = basename(project_dir), root = dirname(project_dir), recurse = TRUE)
+}
+
+# unzip_project: extract an uploaded project .zip into workspace.
+# Returns the project folder, or stops with a message for the user. The zip may hold the project
+# folder itself or only its sub-folders (then the zip name is used as project name).
+unzip_project <- function(zipfile, zip_name, workspace) {
+  entries <- tryCatch(utils::unzip(zipfile, list = TRUE)$Name, error = function(e) NULL)
+  if (length(entries) == 0) stop("The file is not a readable .zip archive.")
+  # refuse paths that would be written outside the workspace
+  if (any(grepl("(^|[/\\\\])\\.\\.([/\\\\]|$)", entries) | grepl("^([/\\\\]|[A-Za-z]:)", entries))) {
+    stop("The .zip contains invalid file paths.")
+  }
+  tmp <- tempfile("upload_", tmpdir = workspace)
+  on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
+  utils::unzip(zipfile, exdir = tmp)
+
+  # project root: the folder holding output/ and data/
+  is_root <- function(d) all(dir.exists(file.path(d, c("output", "data"))))
+  candidates <- c(tmp, list.dirs(tmp, recursive = TRUE))
+  root <- Filter(is_root, candidates)
+  if (length(root) == 0) stop("The .zip is not a KBA project: no 'output' and 'data' folders found.")
+  root <- root[[1]]
+
+  name <- if (identical(root, tmp)) tools::file_path_sans_ext(zip_name) else basename(root)
+  name <- gsub("[^A-Za-z0-9_.-]", "_", name)   # no spaces (BUILDER) or odd characters in folder names
+  project_dir <- file.path(workspace, name)
+  unlink(project_dir, recursive = TRUE)        # same project uploaded again: replace it
+  if (!file.rename(root, project_dir)) stop("The project could not be extracted.")
+  for (d in PROJECT_DIRS) dir.create(file.path(project_dir, d), showWarnings = FALSE)
+  project_dir
 }
 
 # test prior to map that layer is not null, sf and has rows

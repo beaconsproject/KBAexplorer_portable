@@ -50,7 +50,7 @@ addDisplayServer <- function(input, output, session, rv){
           st_zm(drop = TRUE, what = "ZM")  %>%
           st_make_valid()
         
-        shp_file <- input$display1$name[grepl("\\.shp$", input$display1$name)][1]
+        shp_file <- input$display1$name[grepl("\\.shp$", input$display1$name, ignore.case = TRUE)][1]
         name <- tools::file_path_sans_ext(shp_file)
         rv$display1_name(name)
         
@@ -87,7 +87,7 @@ addDisplayServer <- function(input, output, session, rv){
           st_zm(drop = TRUE, what = "ZM")  %>%
           st_make_valid()
         
-        shp_file <- input$display2$name[grepl("\\.shp$", input$display2$name)][1]
+        shp_file <- input$display2$name[grepl("\\.shp$", input$display2$name, ignore.case = TRUE)][1]
         name <- tools::file_path_sans_ext(shp_file)
         rv$display2_name(name)
         
@@ -124,7 +124,7 @@ addDisplayServer <- function(input, output, session, rv){
           st_zm(drop = TRUE, what = "ZM")  %>%
           st_make_valid()
         
-        shp_file <- input$display3$name[grepl("\\.shp$", input$display3$name)][1]
+        shp_file <- input$display3$name[grepl("\\.shp$", input$display3$name, ignore.case = TRUE)][1]
         name <- tools::file_path_sans_ext(shp_file)
         rv$display3_name(name)
         

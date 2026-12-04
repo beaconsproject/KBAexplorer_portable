@@ -50,15 +50,18 @@ ui = dashboardPage(skin="black",
                                                           menuSubItem(HTML('<span style="display: inline-block; vertical-align: top; margin-left: 5px;">Create and assess KBA networks</span>'), tabName = "tabNET", icon = icon(name = "fas fa-project-diagram", lib = "font-awesome"))
                                  ),
                                  shinydashboard::menuItem("View previous analysis", tabName = "tabVIEW", icon = icon(name = "fas fa-history", lib = "font-awesome")),
-                                 shinydashboard::menuItem("Convert as Shapefiles (OPTIONAL)", tabName = "convert", icon = icon(name = "fas fa-download", lib = "font-awesome")),
+                                 shinydashboard::menuItem("Convert and download", tabName = "convert", icon = icon(name = "fas fa-download", lib = "font-awesome")),
                                  hr()
                      ),
                      conditionalPanel(
                        condition="input.tabs=='tabUpload'",
-                       shinyDirButton("directory", "Select output directory", "Please select a folder", icon = icon(name = "fas fa-folder", lib = "font-awesome")),
-                       div(style = "width: 250px;margin-left: 20px;", verbatimTextOutput("dirpath")), 
-                       uiOutput("conf_dir"),
-                       tags$br(),
+                       # Desktop: choose the output directory. Server: each session has its own folder (no picker)
+                       if (!SERVER_MODE) tagList(
+                         shinyDirButton("directory", "Select output directory", "Please select a folder", icon = icon(name = "fas fa-folder", lib = "font-awesome")),
+                         div(style = "width: 250px;margin-left: 20px;", verbatimTextOutput("dirpath")),
+                         uiOutput("conf_dir"),
+                         tags$br()
+                       ),
                        uiOutput("project_ui"), 
                        uiOutput("newproject_ui"),
                        uiOutput("intactCol_ui"),
@@ -174,7 +177,9 @@ ui = dashboardPage(skin="black",
                      ),
                      conditionalPanel(
                        condition="input.tabs=='convert'",
-                       actionButton("dwdSHP", "Convert GPKG layers as Shapefiles", class = "btn-warning", style="width:250px")
+                       actionButton("dwdSHP", "Convert GPKG layers as Shapefiles", class = "btn-warning", style="width:250px"),
+                       tags$br(),
+                       downloadButton("dwdProject", "Download project (.zip)", class = "btn-warning", style="width:250px; margin-left: 15px;")
                      )
                    ),     
                    dashboardBody(
