@@ -10,11 +10,18 @@ setParamsServer <- function(input, output, session, rv){
   }
 
   if (SERVER_MODE) {
-    # Server: this session works in its own folder, deleted when the session ends
-    workspace <- file.path(Sys.getenv("KBA_WORKSPACE"), session$token)
+    if (PERSISTENT) {
+      # Server with sign-in: the user's own folder, kept between visits. Closing the app marks the
+      # open project as used, so the server clean-up counts its days from the last visit.
+      workspace <- PROJECTS_DIR
+      session$onSessionEnded(function() mark_project_used(isolate(rv$outdir())))
+    } else {
+      # Server without sign-in: this session works in its own folder, deleted when the session ends
+      workspace <- file.path(Sys.getenv("KBA_WORKSPACE"), session$token)
+      session$onSessionEnded(function() unlink(workspace, recursive = TRUE))
+    }
     dir.create(workspace, recursive = TRUE, showWarnings = FALSE)
     rv$dirpath(workspace)
-    session$onSessionEnded(function() unlink(workspace, recursive = TRUE))
 
     problem <- builder_problem(builder_dir(rv))
     if (!is.null(problem)) {
@@ -93,11 +100,18 @@ setParamsServer <- function(input, output, session, rv){
   #--------
   # reactive UI on existing project
   output$project_ui <- renderUI({
-    # Server: new project, or a project saved earlier with "Download project (.zip)"
+    # Server: new project, a project kept in the user's folder (sign-in only), or a project saved
+    # earlier with "Download project (.zip)"
     if (SERVER_MODE) {
+      projects <- if (PERSISTENT) list_projects(rv$dirpath()) else character(0)
+      choices <- c(if (length(projects) > 0) list("Use an existing project" = "existing"),
+                   list("Create a new project" = "new", "Load a project (.zip)" = "upload"))
       return(tagList(
-        radioButtons("project_choice", "Select an option:", choices = list("Create a new project" = "new",
-                                                                           "Open a saved project (.zip)" = "upload")),
+        radioButtons("project_choice", "Select an option:", choices = choices),
+        conditionalPanel(
+          condition = "input.project_choice == 'existing'",
+          div(style = "margin-top: -10px;", selectInput("existing_project", "Choose a project:", choices = projects))
+        ),
         conditionalPanel(
           condition = "input.project_choice == 'new'",
           div(style = "margin-top: -10px;", textInput("new_project", "Enter a name for your new project:"))
@@ -106,8 +120,11 @@ setParamsServer <- function(input, output, session, rv){
           condition = "input.project_choice == 'upload'",
           div(style = "margin-top: -10px;", fileInput("project_zip", "Project saved as .zip", accept = ".zip"))
         ),
+        if (PERSISTENT) div(style = "margin-top: -10px; font-size: 12px; color: #666;",
+                            paste0("Projects are kept on the server and deleted after ", KEEP_DAYS,
+                                   " days without use. Use 'Download project (.zip)' to keep a copy.")),
         tags$br(),
-        div(style = "margin-top: -25px;", actionButton("confirm_project", "Confirm", class = "btn-warning", style="width:200px"))
+        div(style = "margin-top: -15px;", actionButton("confirm_project", "Confirm", class = "btn-warning", style="width:200px"))
       ))
     }
 
@@ -192,6 +209,7 @@ setParamsServer <- function(input, output, session, rv){
     project_is_new(TRUE)
     dir.create(project_path, recursive = TRUE)
     for (d in PROJECT_DIRS) dir.create(file.path(project_path, d))
+    mark_project_used(project_path)
 
     show_message("Project created", "Output subdirectories were successfully created. Please select input parameters.")
   }
@@ -201,7 +219,8 @@ setParamsServer <- function(input, output, session, rv){
       rv$project_name(name)
       rv$outdir(file.path(rv$dirpath(), name))
       project_is_new(FALSE)
-    
+      mark_project_used(rv$outdir())
+
       layers <-NULL
       if(file.exists(file.path(rv$outdir(), "output/KBA_analysis.gpkg"))){
         layers_info <- st_layers(file.path(rv$outdir(), "output/KBA_analysis.gpkg"))
@@ -335,12 +354,20 @@ setParamsServer <- function(input, output, session, rv){
         return()
       }
       project_dir <- tryCatch(
-        unzip_project(input$project_zip$datapath, input$project_zip$name, rv$dirpath()),
+        unzip_project(input$project_zip$datapath, input$project_zip$name, rv$dirpath(), replace = !PERSISTENT),
         error = function(e) {
           show_message("The project could not be opened", conditionMessage(e))
           NULL
         })
-      if (!is.null(project_dir)) open_project(basename(project_dir))
+      if (!is.null(project_dir)) {
+        open_project(basename(project_dir))
+        renamed_from <- attr(project_dir, "renamed_from")
+        if (!is.null(renamed_from)) {
+          show_message("Project loaded under a new name",
+                       paste0("A project named '", renamed_from, "' already exists in your folder, so the .zip was loaded as '",
+                              basename(project_dir), "'."))
+        }
+      }
     }
   })
   

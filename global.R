@@ -78,14 +78,26 @@ options(scipen = 999)
 #---------------------------------------------------------
 # Windows / Linux, desktop / server
 #---------------------------------------------------------
-# Environment variables (all optional on a desktop):
-#   KBA_WORKSPACE         set -> server mode: no folder picker; each session works in its own folder
+# Environment variables (all optional on a desktop). Setting either of the first two turns on server
+# mode: no folder picker, and layers are uploaded (the server can't read the user's files).
+#   KBA_PROJECTS_DIR      the user's own folder, kept between visits (private instance with sign-in, one
+#                         folder per user mounted here). Users create, reopen and upload projects; the
+#                         app deletes nothing. A job on the server deletes projects not used for
+#                         KBA_KEEP_DAYS days (see PROJECT_MARKER).
+#   KBA_KEEP_DAYS         days shown to users before an unused project is deleted (default 7). The
+#                         deletion itself is done by the server job, which must use the same number.
+#   KBA_WORKSPACE         temporary mode (no sign-in): each session works in its own folder
 #                         KBA_WORKSPACE/<session>, deleted when the session ends (users download
-#                         their project as a .zip and upload it to continue later)
+#                         their project as a .zip and upload it to continue later). Ignored when
+#                         KBA_PROJECTS_DIR is set.
 #   BENCHMARKBUILDER_DIR  folder holding the BenchmarkBuilder executable. Required in server mode;
 #                         on a desktop, defaults to the selected output directory
 #   BUILDER_WORKERS       number of BenchmarkBuilder workers (default 0 = as many as it decides)
-SERVER_MODE <- nzchar(Sys.getenv("KBA_WORKSPACE"))
+PROJECTS_DIR <- Sys.getenv("KBA_PROJECTS_DIR")
+PERSISTENT   <- nzchar(PROJECTS_DIR)
+KEEP_DAYS    <- suppressWarnings(as.integer(Sys.getenv("KBA_KEEP_DAYS", "7")))
+if (is.na(KEEP_DAYS) || KEEP_DAYS < 1) KEEP_DAYS <- 7L
+SERVER_MODE  <- PERSISTENT || nzchar(Sys.getenv("KBA_WORKSPACE"))
 ON_WINDOWS  <- .Platform$OS.type == "windows"
 BUILDER_EXE <- if (ON_WINDOWS) "BenchmarkBuilder_cmd.exe" else "BenchmarkBuilder_cmd"
 
@@ -156,6 +168,42 @@ builder_problem <- function(dir) {
 # PROJECT_DIRS: sub-folders of a project
 PROJECT_DIRS <- c("output", "Builder_input", "Builder_output", "data")
 
+# PROJECT_MARKER: empty file in a project folder, touched each time the project is created, opened or
+# closed. Its date is the project's "last used" date, read by the app and by the server clean-up job.
+PROJECT_MARKER <- ".last_used"
+
+mark_project_used <- function(project_dir) {
+  if (!is.null(project_dir) && dir.exists(project_dir)) {
+    marker <- file.path(project_dir, PROJECT_MARKER)
+    if (!file.exists(marker)) file.create(marker) else Sys.setFileTime(marker, Sys.time())
+  }
+  invisible(project_dir)
+}
+
+# list_projects: KBA projects (folders holding output/ and data/) in workspace, most recently used
+# first. Returns a named vector for selectInput: names "project (last used <date>)", values folder names.
+list_projects <- function(workspace) {
+  dirs <- list.dirs(workspace, full.names = TRUE, recursive = FALSE)
+  dirs <- dirs[!startsWith(basename(dirs), ".")]   # .upload_* = upload being extracted
+  dirs <- dirs[vapply(dirs, function(d) all(dir.exists(file.path(d, c("output", "data")))), logical(1))]
+  if (length(dirs) == 0) return(character(0))
+  marker <- file.path(dirs, PROJECT_MARKER)
+  used <- file.mtime(ifelse(file.exists(marker), marker, dirs))
+  o <- order(used, decreasing = TRUE)
+  setNames(basename(dirs)[o], paste0(basename(dirs)[o], "  (last used ", format(used[o], "%Y-%m-%d"), ")"))
+}
+
+# unique_project_name: name, or name_2, name_3, ... if a folder of that name exists in workspace
+unique_project_name <- function(workspace, name) {
+  candidate <- name
+  i <- 2
+  while (dir.exists(file.path(workspace, candidate))) {
+    candidate <- paste0(name, "_", i)
+    i <- i + 1
+  }
+  candidate
+}
+
 # zip_project: write the project folder (with its name as top folder) to zipfile
 zip_project <- function(project_dir, zipfile) {
   zip::zip(zipfile, files = basename(project_dir), root = dirname(project_dir), recurse = TRUE)
@@ -164,14 +212,17 @@ zip_project <- function(project_dir, zipfile) {
 # unzip_project: extract an uploaded project .zip into workspace.
 # Returns the project folder, or stops with a message for the user. The zip may hold the project
 # folder itself or only its sub-folders (then the zip name is used as project name).
-unzip_project <- function(zipfile, zip_name, workspace) {
+# replace = TRUE: a project of the same name is replaced (temporary workspace: it is the same project
+# uploaded again). replace = FALSE: the upload gets a new name (name_2, ...) so a project kept on the
+# server is never overwritten.
+unzip_project <- function(zipfile, zip_name, workspace, replace = TRUE) {
   entries <- tryCatch(utils::unzip(zipfile, list = TRUE)$Name, error = function(e) NULL)
   if (length(entries) == 0) stop("The file is not a readable .zip archive.")
   # refuse paths that would be written outside the workspace
   if (any(grepl("(^|[/\\\\])\\.\\.([/\\\\]|$)", entries) | grepl("^([/\\\\]|[A-Za-z]:)", entries))) {
     stop("The .zip contains invalid file paths.")
   }
-  tmp <- tempfile("upload_", tmpdir = workspace)
+  tmp <- tempfile(".upload_", tmpdir = workspace)   # hidden: not listed as a project
   on.exit(unlink(tmp, recursive = TRUE), add = TRUE)
   utils::unzip(zipfile, exdir = tmp)
 
@@ -184,8 +235,16 @@ unzip_project <- function(zipfile, zip_name, workspace) {
 
   name <- if (identical(root, tmp)) tools::file_path_sans_ext(zip_name) else basename(root)
   name <- gsub("[^A-Za-z0-9_.-]", "_", name)   # no spaces (BUILDER) or odd characters in folder names
+  name <- sub("^\\.+", "", name)               # no hidden folder
+  if (!nzchar(name)) name <- "project"
+  wanted <- name
+  if (replace) {
+    unlink(file.path(workspace, name), recursive = TRUE)   # same project uploaded again: replace it
+  } else {
+    name <- unique_project_name(workspace, name)
+  }
   project_dir <- file.path(workspace, name)
-  unlink(project_dir, recursive = TRUE)        # same project uploaded again: replace it
+  if (name != wanted) attr(project_dir, "renamed_from") <- wanted
   if (!file.rename(root, project_dir)) stop("The project could not be extracted.")
   for (d in PROJECT_DIRS) dir.create(file.path(project_dir, d), showWarnings = FALSE)
   project_dir
