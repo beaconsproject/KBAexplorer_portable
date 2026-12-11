@@ -188,11 +188,15 @@ buildNetServer <- function(input, output, session, rv){
       reset_criteria(rv)
     }
 
+    extent <- st_union(rv$refarea_reactive(), rv$layers_rv$planreg) %>%     
+      st_as_sf() %>%
+      st_make_valid() 
+    
     # Prep criteria: clipped rasters in output/ (created on the first run, reused afterwards)
-    cmi <- prep_criterion(rv, rv$layers_rv$cmi, "kba_cmi", fact = 2,  fun = "mean")
-    led <- prep_criterion(rv, rv$layers_rv$led, "kba_led", fact = 4,  fun = "mean")
-    gpp <- prep_criterion(rv, rv$layers_rv$gpp, "kba_gpp", fact = 4,  fun = "mean")
-    lcc <- prep_criterion(rv, rv$layers_rv$lcc, "kba_lcc", fact = 40, fun = "modal", ignored = c(15, 17))
+    cmi <- prep_criterion(rv, rv$layers_rv$cmi, "kba_cmi", fact = 2,  fun = "mean",  clip_extent = extent)
+    led <- prep_criterion(rv, rv$layers_rv$led, "kba_led", fact = 4,  fun = "mean",  clip_extent = extent)
+    gpp <- prep_criterion(rv, rv$layers_rv$gpp, "kba_gpp", fact = 4,  fun = "mean",  clip_extent = extent)
+    lcc <- prep_criterion(rv, rv$layers_rv$lcc, "kba_lcc", fact = 40, fun = "modal", ignored = c(15, 17),  clip_extent = extent)
     kba_cmi <- cmi$original; cmi_4326 <- cmi$projected
     kba_led <- led$original; led_4326 <- led$projected
     kba_gpp <- gpp$original; gpp_4326 <- gpp$projected
@@ -200,7 +204,7 @@ buildNetServer <- function(input, output, session, rv){
 
     kba_criteria5 <- crit5_4326 <- NULL
     if (!is.null(rv$layers_rv$criteria5)) {
-      crit5 <- prep_criterion(rv, rv$layers_rv$criteria5, rv$criteria5name(), fact = 4, fun = "mean")
+      crit5 <- prep_criterion(rv, rv$layers_rv$criteria5, rv$criteria5name(), fact = 4, fun = "mean",  clip_extent = extent)
       kba_criteria5 <- crit5$original; crit5_4326 <- crit5$projected
     }
 

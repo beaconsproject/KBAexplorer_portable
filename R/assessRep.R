@@ -188,7 +188,7 @@ assessRepServer <- function(input, output, session, rv){
   #-RUN REPRESENTATION
   #########################################################
   observeEvent(input$runRep, {
-    
+    browser()
     #Test on required objects
     if (is.null(rv$refarea_reactive()) || is.null(rv$layers_rv$streams) || is.null(rv$layers_rv$planreg) || is.null(rv$layers_rv$cmi) || is.null(rv$layers_rv$gpp) || is.null(rv$layers_rv$led) || is.null(rv$layers_rv$lcc)) {
       missing_layers <- c(

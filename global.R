@@ -502,39 +502,33 @@ read_tif_from_upload <- function(upload_input) {
 #########################################################
 # Criteria rasters on the map
 #########################################################
-# process_raster: crop and mask criteria layer
-process_raster <- function(input_raster, ref_area, dir_path, file_name, fact = 4,  aggregation_fun = NULL, ignored = NULL) {
+process_raster <- function(input_raster, dir_path, file_name, fact = 4,  aggregation_fun = NULL, ignored = NULL) {
   output_path <- file.path(dir_path, "output", paste0(file_name, ".tif"))
   
   projected_path <- file.path(dir_path, "output", paste0(file_name, "_4326.tif"))
-  cropped <- crop(input_raster, ref_area, snap = "near", extend = TRUE)
-  masked <- mask(cropped, ref_area)
-  masked <- terra::trim(masked, value = NA)
+  r <- terra::trim(input_raster, value = NA)
   
   if (!is.null(ignored)) {
-    masked[masked %in% ignored] <- NA # cropland = 15, urban = 17 are NA 
+    r[r %in% ignored] <- NA # cropland = 15, urban = 17 are NA 
   }
   
-  terra::writeRaster(masked, output_path, filetype = "GTiff", overwrite = TRUE)
-  aggregated <- terra::aggregate(input_raster, fact = fact, fun = aggregation_fun)
+  terra::writeRaster(r, output_path, filetype = "GTiff", overwrite = TRUE)
+  aggregated <- terra::aggregate(r, fact = fact, fun = aggregation_fun)
   projected <- project(aggregated, "EPSG:4326")
   terra::writeRaster(projected, projected_path, filetype = "GTiff", overwrite = TRUE)
 
-  list(original = masked, projected = projected)
+  list(original = r, projected = projected)
 }
 
 # prep_criterion: clipped analysis raster (original) + display raster (projected) for one criterion.
-# clip_extent: optional polygon to crop the source to first (Assess crops to the planning region)
 prep_criterion <- function(rv, raster, file_name, fact, fun, ignored = NULL, clip_extent = NULL) {
   out <- file.path(rv$outdir(), "output", paste0(file_name, c(".tif", "_4326.tif")))
   if (all(file.exists(out))) {
     return(list(original = terra::rast(out[1]), projected = terra::rast(out[2])))
   }
   if (file_name == "kba_lcc") unlink(file.path(rv$outdir(), "output/kba_lcc_classes.csv"))  # new kba_lcc.tif: cached classes are outdated
-  if (!is.null(clip_extent)) {
-    raster <- terra::mask(terra::crop(raster, terra::vect(clip_extent)), terra::vect(clip_extent))
-  }
-  process_raster(raster, rv$refarea_reactive(), rv$outdir(), file_name, fact, fun, ignored)
+  raster <- terra::mask(terra::crop(raster, terra::vect(clip_extent)), terra::vect(clip_extent))
+  process_raster(raster, rv$outdir(), file_name, fact, fun, ignored)
 }
 
 # LCC class labels and colours (read once at start-up)
