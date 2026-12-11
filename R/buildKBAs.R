@@ -278,7 +278,7 @@ buildKBAServer <- function(input, output, session, rv){
     # show pop-up ...
     showModal(modalDialog(
       title = "Builder output created.",
-      paste0("Number of KBAs created: ", as.character(nrow(poly_sf)), ". Please wait..."),
+      paste0("Number of KBAs created: ", as.character(nrow(poly_sf)), ". Please wait while hydrology metrics get calculated..."),
       easyClose = TRUE,
       footer = NULL)
     )
@@ -464,7 +464,7 @@ buildKBAServer <- function(input, output, session, rv){
     })
     
     showModal(modalDialog(
-      title = "Hydrology metrics added",
+      title = "Hydrology metrics added", "Please wait while KBAs are been dispalyed...",
       easyClose = FALSE,
       footer = modalButton("OK"))
     )  
