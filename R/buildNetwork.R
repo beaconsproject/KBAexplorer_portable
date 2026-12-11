@@ -8,8 +8,10 @@ buildNetServer <- function(input, output, session, rv){
     pas_ls <- layers[grepl("^protected_areas", layers) & !grepl("protected_areas_upstream", layers)]
     net_list <- c(rep_kba, pas_ls)
     if (length(rep_kba) > 0) { 
-      updatePickerInput(session = getDefaultReactiveDomain(), "KBArep", choices = net_list, selected = net_list[1])
-      kba_sf <- st_read(dsn = file.path(rv$outdir(), "output/KBA_analysis.gpkg"), layer = net_list[1])
+      # Keep the layer already selected (in Assess representation or here) if it is still available
+      current <- isolate(rv$mapped_kba_layer())
+      selected <- if (isTRUE(current %in% net_list)) current else net_list[1]
+      updatePickerInput(session = getDefaultReactiveDomain(), "KBArep", choices = net_list, selected = selected)
     } else{
       showModal(modalDialog(
         title = "Layers missing", "You need to create KBAs using Builder or upload Protected areas prior to build a network.",

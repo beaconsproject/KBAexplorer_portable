@@ -87,20 +87,17 @@ assessRepServer <- function(input, output, session, rv){
     
     layers  <- gpkg_layers(rv$outdir())
     reduced_kba <- layers[grepl("^KBAs_reduced", layers)]
-    if (length(reduced_kba) > 0) { 
-      if(paste0("KBAs_reduced", input$set_grid) %in% reduced_kba){
-        updateSelectInput(session = getDefaultReactiveDomain(), "KBAlayer", choices = reduced_kba, selected = isolate(paste0("KBAs_reduced", input$set_grid)))
-        kba_sf <- st_read(dsn = file.path(rv$outdir(), "output/KBA_analysis.gpkg"), layer = paste0("KBAs_reduced", input$set_grid))
-        x <- x %>% 
-          mutate(Count = case_when(Variables == "KBAs" ~  nrow(kba_sf),
-                                   TRUE ~ Count))
-      }else{
-        updateSelectInput(session = getDefaultReactiveDomain(), "KBAlayer", choices = reduced_kba, selected = isolate(reduced_kba[1]))
-        kba_sf <- st_read(dsn = file.path(rv$outdir(), "output/KBA_analysis.gpkg"), layer = reduced_kba[1])
-        x <- x %>% 
-          mutate(Count = case_when(Variables == "KBAs" ~  nrow(kba_sf),
-                                   TRUE ~ Count))
-      }
+    if (length(reduced_kba) > 0) {
+      # Keep the KBA layer last shown on the map (Reduce KBAs, here or the network tab) if it is a KBA layer,
+      # else the layer of the Reduce KBAs grid, else the first one
+      current <- isolate(rv$mapped_kba_layer())
+      grid_layer <- isolate(paste0("KBAs_reduced", input$set_grid))
+      selected <- if (isTRUE(current %in% reduced_kba)) current else if (grid_layer %in% reduced_kba) grid_layer else reduced_kba[1]
+      updateSelectInput(session = getDefaultReactiveDomain(), "KBAlayer", choices = reduced_kba, selected = selected)
+      kba_sf <- st_read(dsn = file.path(rv$outdir(), "output/KBA_analysis.gpkg"), layer = selected)
+      x <- x %>%
+        mutate(Count = case_when(Variables == "KBAs" ~  nrow(kba_sf),
+                                 TRUE ~ Count))
       rv$kba_init_label("Potential KBAs")
     }
     

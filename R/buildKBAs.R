@@ -309,6 +309,7 @@ buildKBAServer <- function(input, output, session, rv){
                        options = layersControlOptions(collapsed = FALSE)) %>%
       hideGroup(c("Streams"))
     rv$criteria_drawn(FALSE)  # criteria rasters and legends were removed from the map
+    rv$mapped_kba_layer("KBAs_reducedFALSE")  # the Builder output is now the KBA layer on the map
     
     x <- tibble(
       Variables = c("KBAs", "Reduced KBAs"),
