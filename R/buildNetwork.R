@@ -325,8 +325,6 @@ buildNetServer <- function(input, output, session, rv){
                    network = str_replace_all(network, "(__)+", "__"),
                    network = str_replace(network, "^__|__$", ""),
                    network = if_else(network =="", "PAs", paste0(network, "__PAs")))
-          #networks_sf <-networks_sf %>% 
-          #  mutate(network = str_replace_all(network, agg_pa_name, "PAs"))                 
         }
         
         if(!is.null(upstream_network_sf)){
@@ -406,14 +404,12 @@ buildNetServer <- function(input, output, session, rv){
     
     networks_4326 <- st_transform(networks_sf, 4326)
     labelKBA <- rv$reactive_labelKBA()
-    #pas_4326 <- pas_sf %>% st_transform(4326)
-    
+
     overlay_groups <- setdiff(rv$overlayGroups(), input$KBA)
     rv$overlayGroups(overlay_groups)
     
     leafletProxy("map") %>%
       clearGroup(labelKBA) %>%
-      #clearGroup("Potential KBAs") %>%
       clearGroup("Protected areas") %>%
       clearGroup("Upstream")  # Clear previous highlight
 
@@ -597,33 +593,6 @@ buildNetServer <- function(input, output, session, rv){
       formatted_x
     }, digits = 0)  # digits is ignored since we manually formatted the values
     
-    #############################
-    # Render Rep Analysis PLOT per NET
-    # Define a route to serve images from the external directory
-    shiny::addResourcePath("imageNET", file.path(rv$outdir(), rv$netDir()))
-    
-    output$images <- renderUI({
-      image_box <- function(title, src, id) {
-        tags$div(id = id, class = "image-box",
-                 tags$div(class = "image-box-header", tags$span(title),
-                          tags$button(type = "button", class = "image-expand-btn", onclick = paste0("toggleImageBox('", id, "')"), title = "Expand image", 
-                                      tags$i(class = "fa fa-expand"))),
-                 tags$div(class = "image-container", tags$img(src = src, class = "kba-image"))
-        )
-      }
-      
-      boxes <- list(image_box("CMI", paste0("imageNET/cmi/", input$network, ".png"), "cmi_box"),
-                    image_box("GPP", paste0("imageNET/gpp/", input$network, ".png"), "gpp_box"),
-                    image_box("LED", paste0("imageNET/led/", input$network, ".png"), "led_box"),
-                    image_box("LCC", paste0("imageNET/lcc/", input$network, ".png"), "lcc_box")
-      )
-      
-      if (!is.null(rv$layers_rv$criteria5)) {
-        boxes[[5]] <- image_box(rv$criteria5name(), paste0("imageNET/", rv$criteria5name(), "/", input$network, ".png"), "criteria5_box")
-      }
-      
-      tags$div(class = "image-box-container", boxes)
-    })
   })
   
   ################################################################################################

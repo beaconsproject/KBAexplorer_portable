@@ -86,7 +86,7 @@ viewServer <- function(input, output, session, rv){
     
     kba_sf <- st_read(file.path(rv$outdir(), "output/KBA_analysis.gpkg"), layer = input$repLayer)
     rv$kba_sf_reactive(kba_sf)
-    rv$plotDir(file.path(rv$outdir(), "output/plot",  input$repLayer))
+    rv$viewDir(file.path(rv$outdir(), "output/plot",  input$repLayer))  # own folder: rv$plotDir belongs to Assess single KBAs
     
     x <- rv$outfreqview()
     x <- x %>% 
@@ -284,35 +284,7 @@ viewServer <- function(input, output, session, rv){
       formatted_x
     }, digits = 0)  # digits is ignored since we manually formatted the values
     
-    ####################################################################################################
-    # Render Rep Analysis PLOT per KBA
-    ####################################################################################################
-    # Serve images from the external directory
-    shiny::addResourcePath("image", rv$plotDir())
-    
-    output$images <- renderUI({
-      image_box <- function(title, src, id) {
-        tags$div(id = id, class = "image-box",
-                 tags$div(class = "image-box-header", tags$span(title),
-                          tags$button(type = "button", class = "image-expand-btn", onclick = paste0("toggleImageBox('", id, "')"), title = "Expand image", 
-                                      tags$i(class = "fa fa-expand"))),
-                 tags$div(class = "image-container", tags$img(src = src, class = "kba-image"))
-        )
-      }
-      
-      boxes <- list(image_box("CMI", paste0("image/cmi/", input$KBA_net, ".png"), "cmi_box"),
-                    image_box("GPP", paste0("image/gpp/", input$KBA_net, ".png"), "gpp_box"),
-                    image_box("LED", paste0("image/led/", input$KBA_net, ".png"), "led_box"),
-                    image_box("LCC", paste0("image/lcc/", input$KBA_net, ".png"), "lcc_box")
-      )
-      
-      if (!is.null(rv$layers_rv$criteria5)) {
-        boxes[[5]] <- image_box(rv$criteria5name(), paste0("image/", rv$criteria5name(), "/", input$KBA_net, ".png"), "criteria5_box")
-      }
-      
-      tags$div(class = "image-box-container", boxes)
-    })
-  })  
+  })
   
   ################################################################################################
   # Apply filtering on KBAs

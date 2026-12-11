@@ -46,6 +46,7 @@ server = function(input, output, session) {
                             network_reactive = reactiveVal(),
                             plotDir = reactiveVal(),
                             netDir = reactiveVal(),
+                            viewDir = reactiveVal(),
                             selected_polygon = reactiveVal(NULL) , # Track the selected polygon on map
                             refarea_reactive = reactiveVal(NULL),
                             pas_ready = reactiveVal(FALSE),
@@ -116,6 +117,40 @@ server = function(input, output, session) {
    
   #Control on tab
   modalServer(input, output, session, reactiveValsList)
+
+  # Plots below the map: they follow the select input of the open tab
+  # (Assess single KBAs: input$KBA, networks: input$network, View previous analysis: input$KBA_net).
+  # Nothing is shown on other tabs, or when the select input is empty.
+  output$images <- renderUI({
+    rv <- reactiveValsList
+    plots <- switch(input$tabs,
+      tabKBA  = list(id = input$KBA,     prefix = "imageKBA",  dir = rv$plotDir()),
+      tabNET  = list(id = input$network, prefix = "imageNET",
+                     dir = if (isTruthy(rv$netDir())) file.path(rv$outdir(), rv$netDir())),
+      tabVIEW = list(id = input$KBA_net, prefix = "imageVIEW", dir = rv$viewDir()),
+      NULL)
+    req(plots, isTruthy(plots$id), isTruthy(plots$dir), dir.exists(plots$dir))
+    shiny::addResourcePath(plots$prefix, plots$dir)  # serve the images from the project folder
+
+    image_box <- function(title, folder, box_id) {
+      src <- paste0(plots$prefix, "/", folder, "/", plots$id, ".png")
+      tags$div(id = box_id, class = "image-box",
+               tags$div(class = "image-box-header", tags$span(title),
+                        tags$button(type = "button", class = "image-expand-btn", onclick = paste0("toggleImageBox('", box_id, "')"), title = "Expand image",
+                                    tags$i(class = "fa fa-expand"))),
+               tags$div(class = "image-container", tags$img(src = src, class = "kba-image"))
+      )
+    }
+
+    boxes <- list(image_box("CMI", "cmi", "cmi_box"),
+                  image_box("GPP", "gpp", "gpp_box"),
+                  image_box("LED", "led", "led_box"),
+                  image_box("LCC", "lcc", "lcc_box"))
+    if (!is.null(rv$layers_rv$criteria5)) {
+      boxes[[5]] <- image_box(rv$criteria5name(), rv$criteria5name(), "criteria5_box")
+    }
+    tags$div(class = "image-box-container", boxes)
+  })
   
   #Set input parameters
   setParamsServer(input, output, session, reactiveValsList)
