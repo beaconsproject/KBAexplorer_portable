@@ -1,6 +1,6 @@
 # Load the packages
-TOOLS_REF     <- "v0.2.0"   # git tag of R_tools_public (first release with builder_portable())
-TOOLS_VERSION <- "0.2.0"    # Version: in its DESCRIPTION
+TOOLS_REF     <- "v0.2.1"   # git tag of R_tools_public (builder_portable(); v0.2.0's DESCRIPTION said 0.1.0)
+TOOLS_VERSION <- "0.2.1"    # Version: in its DESCRIPTION
 
 tools_dev <- Sys.getenv("BEACONS_TOOLS_DEV")
 if (nzchar(tools_dev)) {

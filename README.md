@@ -3,7 +3,7 @@ Release of the KBA explorer that runs both on Windows and Linux, on a desktop or
 (ShinyProxy / Docker).
 
 The app builds KBAs with BenchmarkBuilder v4.0.0 or later through `beaconsRtools::builder_portable()`
-(beaconsRtools v0.2.0 or later):
+(beaconsRtools v0.2.1 or later):
 
 | System  | Executable                 | Requirement                                   |
 |---------|----------------------------|-----------------------------------------------|
@@ -45,7 +45,7 @@ Server mode turns on when `KBA_WORKSPACE` is set. Then:
 - Base image with GDAL/GEOS/PROJ, e.g. `rocker/geospatial` (R >= 4.1).
 - R packages: shiny, shinydashboard, shinyFiles, shinyWidgets, shinyjs, leaflet, DT, sf, terra,
   exactextractr, dplyr, tidyr, purrr, tibble, stringr, ggplot2, markdown, zip, remotes, and
-  beaconsRtools: `remotes::install_github("beaconsproject/R_tools_public@v0.2.0")`.
+  beaconsRtools: `remotes::install_github("beaconsproject/R_tools_public@v0.2.1")`.
   Install them in the image: `global.R` only installs beaconsRtools itself if it is missing, which a
   container should not have to do at start-up.
 - The Linux `BenchmarkBuilder_cmd`, either copied into the image or mounted read-only, with `chmod +x`.
