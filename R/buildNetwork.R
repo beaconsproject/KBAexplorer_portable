@@ -28,9 +28,10 @@ buildNetServer <- function(input, output, session, rv){
     })
   })
     
-  observeEvent(input$KBArep, {
-    req(input$KBArep)
-    
+  # Also on tab change: coming back (e.g. from View previous analysis) with the same layer doesn't change input$KBArep
+  observeEvent(list(input$KBArep, input$tabs), {
+    req(input$KBArep, input$tabs == "tabNET")
+
     showModal(modalDialog(
       title = "Mapping potential KBAs", "Please wait...",
       easyClose = TRUE,
@@ -39,11 +40,20 @@ buildNetServer <- function(input, output, session, rv){
     
     kba_sf <- st_read(dsn = file.path(rv$outdir(), "output/KBA_analysis.gpkg"), layer = input$KBArep)
     
-    if(input$KBArep != rv$mapped_kba_layer()){
+    #if(input$KBArep != rv$mapped_kba_layer()){
       kba_sf_4326 <- st_transform(kba_sf, 4326) %>% st_simplify(dTolerance = 0.001)
       leafletProxy("map") %>%
         clearGroup("Potential KBAs (reduced)") %>%
         clearGroup("Potential KBAs") %>%
+        clearGroup("Upstream") %>%
+        clearGroup("Potential KBAs/PAs/network") %>%
+        clearGroup("LCC") %>%
+        clearGroup("CMI") %>%
+        clearGroup("LED") %>%
+        clearGroup("GPP") %>%
+        hideGroup(c("CMI", "GPP", "LED", "LCC", rv$criteria5name())) %>%
+        clearGroup(rv$criteria5name()) %>%
+        clearGroup(input$KBA_net) %>%
         addPolygons(data=kba_sf_4326, color = 'black', fillColor = "transparent", fillOpacity = 0, weight = 2,  group="Potential KBAs", options = leafletOptions(pane = "over")) %>%
         addLayersControl(position = "topright",
                          baseGroups=c("Esri.WorldTopoMap", "Esri.WorldImagery" , "Blank Background"),
@@ -51,7 +61,7 @@ buildNetServer <- function(input, output, session, rv){
                          options = layersControlOptions(collapsed = FALSE)) %>%
         hideGroup(c("Streams"))
       rv$mapped_kba_layer(input$KBArep)
-    }
+    #}
     
     x <- rv$outfreqnet()
     
@@ -500,10 +510,12 @@ buildNetServer <- function(input, output, session, rv){
     }
   })
   
-  observeEvent(input$network, {
+  # Also on Build network: same networks as before (e.g. preprocessed layer) don't change input$network
+  observeEvent(list(input$network, input$buildNet), {
     req(input$network)
     req(rv$network_reactive())
-    
+    req(input$network %in% rv$network_reactive()$network)
+
     # Filter the `sf` object to get the selected KBA based on the input value
     selected_net <- rv$network_reactive() %>%
       filter(network == input$network) %>%

@@ -118,21 +118,33 @@ assessRepServer <- function(input, output, session, rv){
   })
   
   # Update LEAFLET
-  observeEvent(input$KBAlayer, {
+  # Also on tab change: coming back (e.g. from View previous analysis) with the same layer doesn't change input$KBAlayer
+  observeEvent(list(input$KBAlayer, input$tabs), {
+    req(input$KBAlayer, input$tabs == "tabKBA")
     if (input$tabs == "tabKBA") {
       showModal(modalDialog(
         title = "Mapping potential KBAs", "Please wait...", 
         easyClose = TRUE,
         footer = modalButton("OK")
       ))
-      
       layers  <- gpkg_layers(rv$outdir())
       # Initialize kba_sf and pas_sf as NULL
       kba_sf <- NULL
       if (!(input$KBAlayer=="No KBA generated")){
         kba_sf <- st_read(dsn = file.path(rv$outdir(), "output/KBA_analysis.gpkg"), layer = input$KBAlayer)
         rv$kba_sf_reactive(kba_sf)
-      } 
+      }else{
+        if(input$repLayer %in% layers){
+          kba_sf <- rv$kba_sf_reactive()
+        }else{
+          showModal(modalDialog(
+            title = "No KBA generated", "Please run BUilder...", 
+            easyClose = TRUE,
+            footer = modalButton("OK")
+          ))
+          return()
+        }
+      }
       
       req(rv$kba_sf_reactive())
       x <- rv$outfreqkba()
@@ -146,14 +158,23 @@ assessRepServer <- function(input, output, session, rv){
         rv$outfreqkba()
       })
             
-      legend <- c(rv$overlayGroups(), rv$kba_init_label())
+      legend <- unique(c(rv$overlayGroups(), rv$kba_init_label()))
       rv$overlayGroups(legend)
-      
-      if(input$KBAlayer != rv$mapped_kba_layer()){
+
+      #if(input$KBAlayer != rv$mapped_kba_layer()){
         kba_sf_4326 <- st_transform(kba_sf, 4326) %>% st_simplify(dTolerance = 0.001)
         leafletProxy("map") %>%
           clearGroup("Potential KBAs (reduced)") %>%
           clearGroup("Potential KBAs") %>%
+          clearGroup("Upstream") %>%
+          clearGroup("Potential KBAs/PAs/network") %>%
+          clearGroup("LCC") %>%
+          clearGroup("CMI") %>%
+          clearGroup("LED") %>%
+          clearGroup("GPP") %>%
+          clearGroup(rv$criteria5name()) %>%
+          clearGroup(input$KBA_net) %>%
+          hideGroup(c("CMI", "GPP", "LED", "LCC", rv$criteria5name())) %>%
           addPolygons(data=kba_sf_4326, color = 'black', fillColor = "transparent", fillOpacity = 0, weight = 2,  group="Potential KBAs", options = leafletOptions(pane = "over")) %>%
           addLayersControl(position = "topright",
                            baseGroups=c("Esri.WorldTopoMap", "Esri.WorldImagery" , "Blank Background"),
@@ -161,12 +182,12 @@ assessRepServer <- function(input, output, session, rv){
                            options = layersControlOptions(collapsed = FALSE)) %>%
           hideGroup(c("Streams"))
         rv$mapped_kba_layer(input$KBAlayer)
-      }
-      
+      #}
+
       if(!is.null(rv$refarea_reactive())){
         req(rv$refarea_reactive())
         refarea <- rv$refarea_reactive() %>% st_transform(4326)
-        legend <- c(rv$overlayGroups(), "Reference area")
+        legend <- unique(c(rv$overlayGroups(), "Reference area"))
         rv$overlayGroups(legend)
         
         leafletProxy("map") %>%

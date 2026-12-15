@@ -208,8 +208,6 @@ viewServer <- function(input, output, session, rv){
 
     # Remove these groups from overlayGroups() ("Upstream" is added to the layer control only when drawn)
     rv$overlayGroups(setdiff(rv$overlayGroups(), c(rv$reactive_labelVIEW(), "Upstream")))
-    legend <- c(rv$overlayGroups(), input$KBA_net)
-    rv$overlayGroups(legend)
     
     #Delete previous dynamic label
     labelKBA <- rv$reactive_labelKBA()
@@ -232,7 +230,7 @@ viewServer <- function(input, output, session, rv){
 
     map %>% addLayersControl(position = "topright",
                              baseGroups = c("Esri.WorldTopoMap", "Esri.WorldImagery", "Blank Background"),
-                             overlayGroups = unique(c(rv$overlayGroups(), "Potential KBAs/PAs/network", if (has_up) "Upstream", rv$legendcrit())),
+                             overlayGroups = unique(c(rv$overlayGroups(), "Potential KBAs/PAs/network", input$KBA_net, if (has_up) "Upstream", rv$legendcrit())),
                              options = layersControlOptions(collapsed = TRUE))
     
     rv$reactive_labelVIEW(input$KBA_net)
@@ -328,7 +326,7 @@ viewServer <- function(input, output, session, rv){
                     layerId = filtered_sf_4326$network, popup = ~network, group = "Potential KBAs/PAs/network", 
                     options = leafletOptions(pane = "over")) %>%
         addLayersControl(position = "topright",
-                         overlayGroups = c(rv$overlayGroups(), "Potential KBAs/PAs/network", rv$legendcrit()),
+                         overlayGroups = c(rv$overlayGroups(), "Potential KBAs/PAs/network", input$KBA_net, rv$legendcrit()),
                          options = layersControlOptions(collapsed = TRUE)) %>%
         hideGroup(c("Streams"))
       
@@ -349,7 +347,7 @@ viewServer <- function(input, output, session, rv){
       leafletProxy("map") %>%
         addLayersControl(position = "topright",
                          baseGroups=c("Esri.WorldTopoMap", "Esri.WorldImagery" , "Blank Background"),
-                         overlayGroups = c(rv$overlayGroups(), rv$legendcrit()),
+                         overlayGroups = c(rv$overlayGroups(), rv$legendcrit(), input$KBA_net), 
                          options = layersControlOptions(collapsed = TRUE))
       
       showModal(modalDialog(
