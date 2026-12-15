@@ -525,19 +525,32 @@ setParamsServer <- function(input, output, session, rv){
     if (!check_crs_consistency(crs_layers)) return()   # pop-up shown by check_crs_consistency
 
     ## 4. Catchments within the planning region ----
-    # Keep the catchments that overlap the planning region (whole: their area attributes stay valid)
+    # Keep only the catchments inside the planning region, so that KBAs stay inside it and inside the
+    # criteria rasters (clipped to reference area + planning region). Catchments are never cut: their
+    # attributes (areas, lengths, ...) describe the whole catchment. A catchment crossing the boundary
+    # by at most OUTSIDE_TOLERANCE of its area is kept (slivers where the two layers' boundaries differ).
+    OUTSIDE_TOLERANCE <- 0.01
     region <- st_union(st_make_valid(st_geometry(planreg)))
+    inside   <- lengths(st_covered_by(catchments, region)) > 0
     overlaps <- lengths(st_relate(catchments, region, pattern = "T********")) > 0  # interiors intersect
-    if (!any(overlaps)) {
+    cross <- which(overlaps & !inside)                                             # crossing the boundary
+    if (length(cross) > 0) {
+      g <- st_geometry(catchments)[cross]
+      share_out <- 1 - as.numeric(st_area(st_intersection(g, region))) / as.numeric(st_area(g))
+      inside[cross] <- share_out <= OUTSIDE_TOLERANCE
+    }
+    if (!any(inside)) {
       show_upload_error("Catchments outside the planning region",
-                        "None of the catchments overlap the planning region. Please check both layers, then confirm again.")
+                        "None of the catchments are inside the planning region. Please check both layers, then confirm again.")
       return()
     }
-    if (!all(overlaps)) {
-      n_removed <- sum(!overlaps)
-      catchments <- catchments[overlaps, ]
-      clip_warning(paste0(n_removed, " of the ", length(overlaps), " catchments are outside the planning region and were removed. ",
-                          "The ", nrow(catchments), " catchments that overlap the planning region are kept whole."))
+    if (!all(inside)) {
+      n_out   <- sum(!overlaps)
+      n_cross <- sum(overlaps & !inside)
+      catchments <- catchments[inside, ]
+      clip_warning(paste0(n_out + n_cross, " of the ", length(inside), " catchments were removed because they are not inside the planning region (",
+                          n_out, " outside it, ", n_cross, " crossing its boundary). ",
+                          "KBAs are built from the ", nrow(catchments), " catchments inside the planning region."))
     }
 
     ## 5. Everything passed: store ----
@@ -702,10 +715,31 @@ setParamsServer <- function(input, output, session, rv){
     
     #Remove modal after rendering
     session$sendCustomMessage("remove_modal_js", list())
-    
+
   })
-  
-  # PROTECTED AREAS 
+
+  # CATCHMENTS: the catchments kept at confirm (inside the planning region), turned off but listed in
+  # the layer control, so the user can see which catchments the KBAs are built from
+  observeEvent(rv$layers_rv$catchments, {
+    req(rv$layers_rv$catchments)
+    catch_4326 <- rv$layers_rv$catchments %>%
+      st_geometry() %>%
+      st_simplify(preserveTopology = TRUE, dTolerance = 100) %>%   # display only (CRS units, m): lighter for the browser
+      st_transform(4326)
+    rv$overlayGroups(union(rv$overlayGroups(), "Catchments"))
+
+    leafletProxy("map") %>%
+      clearGroup("Catchments") %>%
+      addPolygons(data = catch_4326, color = "#7f7f7f", weight = 0.6, fill = FALSE, group = "Catchments",
+                  options = leafletOptions(pane = "ground")) %>%
+      addLayersControl(position = "topright",
+                       baseGroups = c("Esri.WorldTopoMap", "Esri.WorldImagery", "Blank Background"),
+                       overlayGroups = rv$overlayGroups(),
+                       options = layersControlOptions(collapsed = FALSE)) %>%
+      hideGroup("Catchments")
+  })
+
+  # PROTECTED AREAS
   # -calculate dci + render
   observeEvent(list(rv$layers_rv$pas_sf, input$intactColname), {
     req(rv$layers_rv$pas_sf,
