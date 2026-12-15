@@ -250,6 +250,81 @@ unzip_project <- function(zipfile, zip_name, workspace, replace = TRUE) {
   project_dir
 }
 
+#########################################################
+# Project input layers (data/)
+#########################################################
+# Every input layer is saved in the project's data/ folder when the layers are confirmed (from a CSV
+# or from uploads), and read from there when the project is opened. data/ is used by the app only:
+#   vector layers: <layer>.rds (sf object, saveRDS)        raster layers: <layer>.tif (GeoTIFF copy)
+# The layer names are those of the layer CSV. A .tif with another name is the custom criterion.
+VECTOR_LAYERS <- c("catchments", "stream", "planning region", "protected areas", "reference area")
+RASTER_LAYERS <- c("LCC", "LED", "GPP", "CMI")
+
+data_file <- function(project_dir, layer) {
+  file.path(project_dir, "data", paste0(layer, if (layer %in% VECTOR_LAYERS) ".rds" else ".tif"))
+}
+
+save_vector <- function(x, project_dir, layer) saveRDS(x, data_file(project_dir, layer))
+
+read_vector <- function(project_dir, layer) {
+  f <- data_file(project_dir, layer)
+  if (file.exists(f)) readRDS(f) else NULL
+}
+
+# save_raster: copy the raster's GeoTIFF into data/ (fast, keeps its compression); write it when it
+# has no .tif file (e.g. another format). Returns the raster read from the copy in data/.
+save_raster <- function(r, project_dir, layer) {
+  dest <- data_file(project_dir, layer)
+  src  <- terra::sources(r)[1]
+  is_tif <- nzchar(src) && file.exists(src) && grepl("\\.tiff?$", src, ignore.case = TRUE)
+  if (is_tif && identical(normalizePath(src, winslash = "/"), normalizePath(dest, winslash = "/", mustWork = FALSE))) {
+    return(r)   # already the copy in data/
+  }
+  if (!(is_tif && file.copy(src, dest, overwrite = TRUE))) {
+    terra::writeRaster(r, dest, overwrite = TRUE, gdal = "COMPRESS=DEFLATE")
+  }
+  terra::rast(dest)
+}
+
+# custom_criterion_name: name of the custom criterion raster in data/, or NULL (none, or more than one)
+custom_criterion_name <- function(project_dir) {
+  tifs <- tools::file_path_sans_ext(list.files(file.path(project_dir, "data"), pattern = "\\.tif$"))
+  custom <- setdiff(tifs, RASTER_LAYERS)
+  if (length(custom) == 1) custom else NULL
+}
+
+# migrate_project_data: projects made before the data/ format kept their layers as paths in
+# data/layer_paths.csv (CSV) or as shapefiles in data/ (uploads), and the reference area in the
+# project GeoPackage. Copy them into the data/ format; layers already there are left as they are.
+# Sources that can't be found are skipped (the project opening then lists what is missing).
+migrate_project_data <- function(project_dir) {
+  data_dir <- file.path(project_dir, "data")
+  manifest <- file.path(data_dir, "layer_paths.csv")
+  old <- list.files(data_dir, pattern = "\\.(shp|tif)$", full.names = TRUE)
+  src <- setNames(old, tools::file_path_sans_ext(basename(old)))   # uploads (and PAs added to a CSV project)
+  if (file.exists(manifest)) {
+    p <- read.csv(manifest, stringsAsFactors = FALSE)
+    src <- c(setNames(p$Path, p$Layer), src[!names(src) %in% p$Layer])   # CSV paths first
+  }
+  # catchments clipped to the planning region were saved as data/catchments.shp
+  if (file.exists(file.path(data_dir, "catchments.shp"))) src["catchments"] <- file.path(data_dir, "catchments.shp")
+
+  for (layer in names(src)) {
+    if (file.exists(data_file(project_dir, layer)) || !file.exists(src[[layer]])) next
+    if (layer %in% VECTOR_LAYERS) {
+      save_vector(sf::st_read(src[[layer]], quiet = TRUE), project_dir, layer)
+    } else {
+      save_raster(terra::rast(src[[layer]]), project_dir, layer)
+    }
+  }
+  gpkg <- gpkg_path(project_dir)
+  if (!file.exists(data_file(project_dir, "reference area")) && file.exists(gpkg) &&
+      "reference area" %in% sf::st_layers(gpkg)$name) {
+    save_vector(sf::st_read(gpkg, layer = "reference area", quiet = TRUE), project_dir, "reference area")
+  }
+  invisible(NULL)
+}
+
 # test prior to map that layer is not null, sf and has rows
 isMappable <- function(x) {
   !is.null(x) && inherits(x, "sf") && nrow(x) > 0 && !is.na(sf::st_crs(x))

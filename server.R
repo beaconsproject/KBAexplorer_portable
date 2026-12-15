@@ -4,7 +4,6 @@ server = function(input, output, session) {
   reactiveValsList <-  list(dirpath = reactiveVal(NULL),
                             project_name = reactiveVal(NULL),
                             outdir = reactiveVal(NULL),
-                            layer_paths = reactiveVal(NULL),
                             display1_name = reactiveVal(),
                             display2_name = reactiveVal(),
                             display3_name = reactiveVal(),

@@ -248,50 +248,29 @@ setParamsServer <- function(input, output, session, rv){
       }
       
       # Load spatial objects ----
-      # Input layers come from data/layer_paths.csv (project created from a CSV) or from the
-      # copies in data/ (project created from individual uploads).
-      manifest_file <- file.path(rv$outdir(), "data/layer_paths.csv")
-      data_dir <- file.path(rv$outdir(), "data")
-      out_dir  <- file.path(rv$outdir(), "output")
-      known_layers <- c("CMI", "LED", "GPP", "LCC", "catchments", "stream", "planning region", "protected areas", "reference area")
+      # All input layers are in data/ (see data_file() in global.R). Projects made before that format
+      # are converted first (migrate_project_data copies their layers into data/).
+      project_dir <- rv$outdir()
+      out_dir <- file.path(project_dir, "output")
+      migrate_project_data(project_dir)
+      crit5_name <- custom_criterion_name(project_dir)
 
-      if (file.exists(manifest_file)) {
-        paths <- read.csv(manifest_file)
-        rv$layer_paths(paths)
-        src <- function(layer) { x <- paths$Path[paths$Layer == layer]; if (length(x)) x[1] else NA_character_ }
-        crit5_name <- setdiff(paths$Layer, known_layers)
-        src_file <- c("catchments" = src("catchments"), "stream" = src("stream"), "planning region" = src("planning region"),
-                      "LCC" = src("LCC"), "LED" = src("LED"), "GPP" = src("GPP"), "CMI" = src("CMI"),
-                      "protected areas" = src("protected areas"))
-        if (length(crit5_name) == 1) src_file[crit5_name] <- src(crit5_name)
-        where <- "at the path saved in data/layer_paths.csv"
-      } else {
-        lf <- tools::file_path_sans_ext(list.files(data_dir, pattern = "\\.(shp|tif)$", ignore.case = TRUE))
-        crit5_name <- setdiff(lf, known_layers)
-        src_file <- c("catchments" = file.path(data_dir, "catchments.shp"), "stream" = file.path(data_dir, "stream.shp"),
-                      "planning region" = file.path(data_dir, "planning region.shp"),
-                      "LCC" = file.path(data_dir, "LCC.tif"), "LED" = file.path(data_dir, "LED.tif"),
-                      "GPP" = file.path(data_dir, "GPP.tif"), "CMI" = file.path(data_dir, "CMI.tif"),
-                      "protected areas" = file.path(data_dir, "protected areas.shp"))
-        if (length(crit5_name) == 1) src_file[crit5_name] <- file.path(data_dir, paste0(crit5_name, ".tif"))
-        where <- "in the project's data folder"
-      }
-      if (length(crit5_name) != 1) crit5_name <- NULL   # only one custom criterion is supported
-
-      # Rasters: use the clipped copy in output/ when both files exist, otherwise the source
+      # Rasters: use the clipped copy in output/ when both files exist, otherwise the one in data/
       raster_cache <- c("LCC" = "kba_lcc", "LED" = "kba_led", "GPP" = "kba_gpp", "CMI" = "kba_cmi")
       if (!is.null(crit5_name)) raster_cache[crit5_name] <- crit5_name
       has_cache <- vapply(raster_cache, function(f) all(file.exists(file.path(out_dir, paste0(f, c(".tif", "_4326.tif"))))), logical(1))
 
-      # Files needed: vector layers always, source rasters only when there is no clipped copy
-      need <- src_file[c("catchments", "stream", "planning region", names(raster_cache)[!has_cache])]
-      gone <- names(need)[is.na(need) | !file.exists(need)]
+      # Layers needed: vector layers always, rasters only when there is no clipped copy
+      need <- c("catchments", "stream", "planning region", names(raster_cache)[!has_cache])
+      gone <- need[!file.exists(vapply(need, function(l) data_file(project_dir, l), character(1)))]
       if (length(gone) > 0) {
         showModal(modalDialog(
           title = "Project layers not found",
-          tags$p(paste0("These input layers can't be found ", where, ":")),
-          tags$ul(lapply(gone, function(l) tags$li(tags$b(l), ": ", ifelse(is.na(need[[l]]), "(not listed)", need[[l]])))),
-          tags$p("They were probably moved or renamed. Put them back (or correct the paths in data/layer_paths.csv), then reopen the project."),
+          tags$p("These input layers are missing from the project's data folder:"),
+          tags$ul(lapply(gone, tags$li)),
+          if (file.exists(file.path(project_dir, "data/layer_paths.csv")))
+            tags$p("This project was created from a CSV with file paths. Its layers are copied into the project when it is opened,",
+                   "but these could not be found at the paths in data/layer_paths.csv. Put them back (or correct the paths), then reopen the project."),
           easyClose = TRUE,
           footer = modalButton("OK")
         ))
@@ -299,26 +278,19 @@ setParamsServer <- function(input, output, session, rv){
       }
 
       # Vector layers
-      rv$layers_rv$catchments <- st_read(src_file[["catchments"]], quiet = TRUE)
-
-      rv$layers_rv$streams      <- st_read(src_file[["stream"]], quiet = TRUE)
+      rv$layers_rv$catchments   <- read_vector(project_dir, "catchments")
+      rv$layers_rv$streams      <- read_vector(project_dir, "stream")
       rv$layers_rv_4326$streams <- rv$layers_rv$streams %>% st_transform(4326)
-
-      rv$layers_rv$planreg      <- st_read(src_file[["planning region"]], quiet = TRUE)
+      rv$layers_rv$planreg      <- read_vector(project_dir, "planning region")
       rv$layers_rv_4326$planreg <- rv$layers_rv$planreg %>% st_transform(4326)
 
-      # Protected areas (optional): CSV path, or the copy in data/ (PAs uploaded after the CSV)
-      pas_file <- c(src_file[["protected areas"]], file.path(data_dir, "protected areas.shp"))
-      pas_file <- pas_file[!is.na(pas_file) & file.exists(pas_file)]
-      if (length(pas_file) > 0) {
-        rv$layers_rv$pas_sf      <- st_read(pas_file[1], quiet = TRUE)
-        rv$layers_rv_4326$pas_sf <- sf::st_transform(rv$layers_rv$pas_sf, 4326)
+      pas_sf <- read_vector(project_dir, "protected areas")   # optional
+      if (!is.null(pas_sf)) {
+        rv$layers_rv$pas_sf      <- pas_sf
+        rv$layers_rv_4326$pas_sf <- sf::st_transform(pas_sf, 4326)
       }
-
-      # Reference area (optional): always saved in the project GeoPackage
-      if ("reference area" %in% layers) {
-        rv$refarea_reactive(st_read(gpkg_path(rv$outdir()), layer = "reference area", quiet = TRUE))
-      }
+      refarea <- read_vector(project_dir, "reference area")   # optional
+      if (!is.null(refarea)) rv$refarea_reactive(refarea)
 
       # Rasters (and the custom criterion)
       rv_name <- c("LCC" = "lcc", "LED" = "led", "GPP" = "gpp", "CMI" = "cmi")
@@ -331,7 +303,7 @@ setParamsServer <- function(input, output, session, rv){
           rv$layers_rv[[rv_name[[r]]]]      <- terra::rast(file.path(out_dir, paste0(raster_cache[[r]], ".tif")))
           rv$layers_rv_4326[[rv_name[[r]]]] <- terra::rast(file.path(out_dir, paste0(raster_cache[[r]], "_4326.tif")))
         } else {
-          rv$layers_rv[[rv_name[[r]]]] <- terra::rast(src_file[[r]])
+          rv$layers_rv[[rv_name[[r]]]] <- terra::rast(data_file(project_dir, r))
         }
       }
   }
@@ -455,8 +427,12 @@ setParamsServer <- function(input, output, session, rv){
     showModal(modalDialog(title = title, msg, easyClose = TRUE, footer = modalButton("OK")))
   }
 
+  # Warning about catchments removed at confirm: shown once the map has closed its loading pop-up
+  clip_warning <- reactiveVal(NULL)
+
   observeEvent(input$confirm_layers, {
     req(input$setUpload, rv$outdir())
+    clip_warning(NULL)
 
     showModal(modalDialog(title = "Reading and checking layers. Please wait...", footer = NULL))
 
@@ -548,28 +524,51 @@ setParamsServer <- function(input, output, session, rv){
     if (!is.null(criteria5)) crs_layers[[crit5name]] <- criteria5
     if (!check_crs_consistency(crs_layers)) return()   # pop-up shown by check_crs_consistency
 
-    ## 4. Everything passed: store ----
+    ## 4. Catchments within the planning region ----
+    # Keep the catchments that overlap the planning region (whole: their area attributes stay valid)
+    region <- st_union(st_make_valid(st_geometry(planreg)))
+    overlaps <- lengths(st_relate(catchments, region, pattern = "T********")) > 0  # interiors intersect
+    if (!any(overlaps)) {
+      show_upload_error("Catchments outside the planning region",
+                        "None of the catchments overlap the planning region. Please check both layers, then confirm again.")
+      return()
+    }
+    if (!all(overlaps)) {
+      n_removed <- sum(!overlaps)
+      catchments <- catchments[overlaps, ]
+      clip_warning(paste0(n_removed, " of the ", length(overlaps), " catchments are outside the planning region and were removed. ",
+                          "The ", nrow(catchments), " catchments that overlap the planning region are kept whole."))
+    }
+
+    ## 5. Everything passed: store ----
     if (!is.null(pas_sf)) {
       if (!"PA_ID" %in% colnames(pas_sf)) pas_sf$PA_ID <- seq_len(nrow(pas_sf))
       if (!"NAME"  %in% colnames(pas_sf)) pas_sf$NAME  <- NA_character_
     }
 
+    # Save every layer in data/ (CSV or uploads alike): the project is opened from there (global.R, data_file)
+    project_dir <- rv$outdir()
+    data_dir <- file.path(project_dir, "data")
+    # These layers replace the ones of an earlier confirm (a different custom criterion would stay otherwise)
+    old_files <- list.files(data_dir, pattern = "\\.(rds|tif|shp|shx|dbf|prj|cpg)$|^layer_(paths|sources)\\.csv$", full.names = TRUE)
+    sources <- unlist(lapply(list(lcc, led, gpp, cmi, criteria5), function(r) if (!is.null(r)) terra::sources(r)))
+    keep <- normalizePath(old_files, winslash = "/") %in% normalizePath(sources[nzchar(sources)], winslash = "/", mustWork = FALSE)
+    unlink(old_files[!keep])
     if (!is.null(csv_data)) {
-      # CSV: keep the pathways so the project can be reopened from the original files
-      rv$layer_paths(setNames(csv_data$Path, csv_data$Layer))
-      write.csv(csv_data, file.path(rv$outdir(), "data/layer_paths.csv"))
-    } else {
-      # Individual uploads: keep a copy in data/ so the project can be reopened
-      st_write(catchments, file.path(rv$outdir(), "data/catchments.shp"), append = FALSE, quiet = TRUE)
-      st_write(streams,    file.path(rv$outdir(), "data/stream.shp"), append = FALSE, quiet = TRUE)
-      st_write(planreg,    file.path(rv$outdir(), "data/planning region.shp"), append = FALSE, quiet = TRUE)
-      writeRaster(lcc, file.path(rv$outdir(), "data/LCC.tif"), overwrite = TRUE)
-      writeRaster(led, file.path(rv$outdir(), "data/LED.tif"), overwrite = TRUE)
-      writeRaster(gpp, file.path(rv$outdir(), "data/GPP.tif"), overwrite = TRUE)
-      writeRaster(cmi, file.path(rv$outdir(), "data/CMI.tif"), overwrite = TRUE)
-      if (!is.null(criteria5)) writeRaster(criteria5, file.path(rv$outdir(), "data", paste0(crit5name, ".tif")), overwrite = TRUE)
+      write.csv(csv_data, file.path(data_dir, "layer_sources.csv"), row.names = FALSE)  # record of the source files only
     }
+    save_vector(catchments, project_dir, "catchments")   # clipped to the planning region in step 4
+    save_vector(streams,    project_dir, "stream")
+    save_vector(planreg,    project_dir, "planning region")
+    if (!is.null(pas_sf))  save_vector(pas_sf,  project_dir, "protected areas")
+    if (!is.null(refarea)) save_vector(refarea, project_dir, "reference area")
+    lcc <- save_raster(lcc, project_dir, "LCC")   # rasters now read from their copy in data/
+    led <- save_raster(led, project_dir, "LED")
+    gpp <- save_raster(gpp, project_dir, "GPP")
+    cmi <- save_raster(cmi, project_dir, "CMI")
+    if (!is.null(criteria5)) criteria5 <- save_raster(criteria5, project_dir, crit5name)
 
+    streams_redrawn <- !identical(isolate(rv$layers_rv$streams), streams)  # same layer: the map is not redrawn
     rv$layers_rv$catchments   <- catchments
     rv$layers_rv$streams      <- streams
     rv$layers_rv_4326$streams <- streams %>% st_transform(4326)
@@ -598,8 +597,14 @@ setParamsServer <- function(input, output, session, rv){
     }
 
     # Close "Reading and checking layers"; the intactness selection now appears
-    # (the map observers show and close their own "Please wait" pop-up)
+    # (the map observers show and close their own "Please wait" pop-up, then show clip_warning)
     removeModal()
+    if (!streams_redrawn && !is.null(clip_warning())) {
+      # No map pop-up will follow: show the warning now
+      showModal(modalDialog(title = "Catchments clipped to the planning region", clip_warning(),
+                            easyClose = TRUE, footer = modalButton("OK")))
+      clip_warning(NULL)
+    }
   })
 
   ################################################################################################
@@ -626,7 +631,7 @@ setParamsServer <- function(input, output, session, rv){
     if (!"NAME" %in% colnames(pas_sf)) {
       pas_sf$NAME <- NA_character_
     }
-    st_write(pas_sf, file.path(rv$outdir(), "data/protected areas.shp"), append = FALSE)
+    save_vector(pas_sf, rv$outdir(), "protected areas")
     rv$layers_rv$pas_sf <- pas_sf
     rv$layers_rv_4326$pas_sf <- sf::st_transform(pas_sf, 4326)
   })
@@ -856,6 +861,11 @@ setParamsServer <- function(input, output, session, rv){
   observeEvent(input$remove_modal, {
     removeModal()
     updateActionButton(session, "confirm_project", label = "Confirmed", icon = icon("check", lib = "font-awesome"))
+    if (!is.null(clip_warning())) {
+      showModal(modalDialog(title = "Catchments clipped to the planning region", clip_warning(),
+                            easyClose = TRUE, footer = modalButton("OK")))
+      clip_warning(NULL)
+    }
   })
   
   ####################################################################################################

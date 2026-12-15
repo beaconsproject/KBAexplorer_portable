@@ -42,6 +42,7 @@ assessRepServer <- function(input, output, session, rv){
     layers[["Reference area"]] <- refarea
     req(check_crs_consistency(layers))
     rv$refarea_reactive(refarea)
+    save_vector(refarea, rv$outdir(), "reference area")   # input layer: read from data/ when the project is opened
     st_write(refarea, dsn = file.path(rv$outdir(), "output/KBA_analysis.gpkg"), layer = "reference area", driver = "GPKG", append = FALSE)
   })
   
