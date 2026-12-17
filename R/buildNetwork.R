@@ -425,7 +425,6 @@ buildNetServer <- function(input, output, session, rv){
     
     leafletProxy("map") %>%
       clearGroup(labelKBA) %>%
-      clearGroup("Protected areas") %>%
       clearGroup("Upstream")  # Clear previous highlight
 
     # Criteria rasters and legends (drawn only once per project)

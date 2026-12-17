@@ -192,7 +192,7 @@ assessRepServer <- function(input, output, session, rv){
         rv$overlayGroups(legend)
         
         leafletProxy("map") %>%
-          addPolygons(data=refarea, color='#6b4b38', fill = F, weight=3,  group="Reference area", options = leafletOptions(pane = "ground")) %>%
+          addPolygons(data=refarea, color='red', fill = F, weight=3,  group="Reference area", options = leafletOptions(pane = "ground")) %>%
           addLayersControl(position = "topright",
                            baseGroups=c("Esri.WorldTopoMap", "Esri.WorldImagery" , "Blank Background"),
                            overlayGroups = c(rv$overlayGroups(), "Potential KBAs"),
@@ -468,7 +468,7 @@ assessRepServer <- function(input, output, session, rv){
     leafletProxy("map") %>%
       clearGroup(rv$reactive_labelKBA()) %>%
       clearGroup(rv$reactive_labelNET()) %>%
-      addPolygons(data=refarea, color='#6b4b38', fill = F, weight=3, group="Reference area", options = leafletOptions(pane = "ground"))
+      addPolygons(data=refarea, color='red', fill = F, weight=3, group="Reference area", options = leafletOptions(pane = "ground"))
 
     # Criteria rasters and legends (drawn only once per project)
     draw_criteria(rv, cmi_4326, led_4326, gpp_4326, lcc_4326, crit5_4326)

@@ -134,7 +134,7 @@ viewServer <- function(input, output, session, rv){
       clearGroup(rv$reactive_labelVIEW()) %>%
       clearGroup('Potential KBAs') %>%
       clearGroup('Protected areas') %>%
-      addPolygons(data=refarea, color='#6b4b38', fill = F, weight=3, group="Reference area", options = leafletOptions(pane = "ground")) %>%
+      addPolygons(data=refarea, color='red', fill = F, weight=3, group="Reference area", options = leafletOptions(pane = "ground")) %>%
       addPolygons(data=kba_4326, color = 'black', fillColor = "transparent", fillOpacity = 0, weight = 2,  group="Potential KBAs/PAs/network", options = leafletOptions(pane = "over"))
 
     # Criteria rasters and legends (drawn only once per project)
