@@ -117,6 +117,25 @@ server = function(input, output, session) {
   #Control on tab
   modalServer(input, output, session, reactiveValsList)
 
+  # Changing tab: remove what the analyses put on the map (selected KBA/network of each tab, upstream,
+  # View layer, criteria rasters and their legends). They come back when the user confirms on the new tab.
+  # Legends are controls: clearGroup/hideGroup leave them, only removeControl takes them off
+  # (one id per call: leaflet's removeControl ignores a vector of ids).
+  observeEvent(input$tabs, {
+    rv <- reactiveValsList
+    labels <- c(rv$reactive_labelKBA(), rv$reactive_labelNET(), rv$reactive_labelVIEW())
+    leafletProxy("map") %>%
+      clearGroup(c(labels, "Upstream", "Potential KBAs/PAs/network",
+                   "CMI", "GPP", "LED", "LCC", rv$criteria5name())) %>%
+      removeControl("legendCMI") %>%
+      removeControl("legendGPP") %>%
+      removeControl("legendLED") %>%
+      removeControl("legendLCC") %>%
+      removeControl("legendCustom")
+    rv$overlayGroups(setdiff(rv$overlayGroups(), c(labels, "Upstream")))
+    rv$criteria_drawn(FALSE)   # draw_criteria() redraws rasters and legends on the next confirm
+  })
+
   # Plots below the map: they follow the select input of the open tab
   # (Assess single KBAs: input$KBA, networks: input$network, View previous analysis: input$KBA_net).
   # Nothing is shown on other tabs, or when the select input is empty.

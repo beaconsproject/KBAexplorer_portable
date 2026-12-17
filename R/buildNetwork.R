@@ -42,6 +42,8 @@ buildNetServer <- function(input, output, session, rv){
     
     #if(input$KBArep != rv$mapped_kba_layer()){
       kba_sf_4326 <- st_transform(kba_sf, 4326) %>% st_simplify(dTolerance = 0.001)
+      # Keep it in the stored legend: View removes it, and later layer controls (Build network, network selection) are built from rv$overlayGroups()
+      rv$overlayGroups(union(rv$overlayGroups(), "Potential KBAs"))
       leafletProxy("map") %>%
         clearGroup("Potential KBAs (reduced)") %>%
         clearGroup("Potential KBAs") %>%
@@ -57,10 +59,11 @@ buildNetServer <- function(input, output, session, rv){
         addPolygons(data=kba_sf_4326, color = 'black', fillColor = "transparent", fillOpacity = 0, weight = 2,  group="Potential KBAs", options = leafletOptions(pane = "over")) %>%
         addLayersControl(position = "topright",
                          baseGroups=c("Esri.WorldTopoMap", "Esri.WorldImagery" , "Blank Background"),
-                         overlayGroups = c(rv$overlayGroups(), "Potential KBAs"),
+                         overlayGroups = rv$overlayGroups(),
                          options = layersControlOptions(collapsed = FALSE)) %>%
         hideGroup(c("Streams"))
       rv$mapped_kba_layer(input$KBArep)
+      rv$criteria_drawn(FALSE)
     #}
     
     x <- rv$outfreqnet()

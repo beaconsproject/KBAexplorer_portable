@@ -194,8 +194,10 @@ viewServer <- function(input, output, session, rv){
   
   #######################################
   ### Render map, tables and plot based on select KBA/PA
-  observeEvent(input$KBA_net, {
-    req(input$KBA_net)
+  # Also on Review: same layer as before doesn't change input$KBA_net, and the highlight was removed when changing tab
+  observeEvent(list(input$KBA_net, input$review), {
+    req(input$KBA_net, rv$kba_sf_reactive())
+    req(input$KBA_net %in% rv$kba_sf_reactive()$network)
     poly_sf_4326 <- rv$kba_sf_reactive() %>% st_transform(4326)
     # Filter the `sf` object to get the selected KBA based on the input value
     selected_polygon <- poly_sf_4326 %>%

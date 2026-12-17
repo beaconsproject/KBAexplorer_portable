@@ -182,6 +182,7 @@ assessRepServer <- function(input, output, session, rv){
                            options = layersControlOptions(collapsed = FALSE)) %>%
           hideGroup(c("Streams"))
         rv$mapped_kba_layer(input$KBAlayer)
+        rv$criteria_drawn(FALSE)
       #}
 
       if(!is.null(rv$refarea_reactive())){
@@ -552,10 +553,12 @@ assessRepServer <- function(input, output, session, rv){
   
   #######################################
   ### Render map, tables and plot based on select KBA/PA
-  observeEvent(input$KBA, {
+  # Also on Run: same KBAs as before don't change input$KBA, and the highlight was removed when changing tab
+  observeEvent(list(input$KBA, input$runRep), {
     req(input$KBA)
     req(rv$poly_reactive())
-    
+    req(input$KBA %in% rv$poly_reactive()$network)
+
     poly_sf_4326 <- rv$poly_reactive() %>% st_transform(4326)
     # Filter the `sf` object to get the selected KBA based on the input value
     selected_polygon <- poly_sf_4326 %>%
